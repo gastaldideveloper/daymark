@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#FAF8F5">
+  <title>DAYMARK</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+  <header class="top">
+    <h1 class="wordmark">DAYMARK</h1>
+    <nav class="year-nav" aria-label="Anno">
+      <button class="year-btn" id="prev-year" aria-label="Anno precedente">‹</button>
+      <span class="year-label" id="year-label">{{ year }}</span>
+      <button class="year-btn" id="next-year" aria-label="Anno successivo">›</button>
+    </nav>
+  </header>
+
+  <main class="stage">
+    <section class="grid-wrap" aria-label="Griglia annuale">
+      <div class="grid-scroll" id="grid-scroll">
+        <div class="grid-inner">
+          <div class="dow" aria-hidden="true">
+            <span>L</span><span>M</span><span>M</span><span>G</span><span>V</span><span>S</span><span>D</span>
+          </div>
+          <div class="months" id="months" aria-hidden="true"></div>
+          <div class="grid" id="grid" role="grid" aria-label="Giorni dell'anno"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="cta-row">
+      <button class="cta" id="cta">
+        <span class="cta-label">Registra oggi</span>
+      </button>
+      <p class="cta-done" id="cta-done" hidden>Giornata registrata</p>
+    </div>
+
+    <footer class="foot">
+      <div class="legend" aria-hidden="true">
+        <i style="background:#C95D57"></i><i style="background:#E9A29A"></i>
+        <i style="background:#E9E7E1"></i><i style="background:#A7C9A6"></i>
+        <i style="background:#387A50"></i>
+        <i class="special" style="background:#527FAF"></i>
+      </div>
+      <a class="export" id="export" href="#">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        Esporta PDF
+      </a>
+    </footer>
+  </main>
+
+  <!-- Dettaglio giornata -->
+  <div class="scrim" id="detail-scrim" hidden></div>
+  <aside class="detail" id="detail" hidden role="dialog" aria-label="Dettaglio giornata">
+    <button class="detail-close" id="detail-close" aria-label="Chiudi">×</button>
+    <p class="detail-date" id="detail-date"></p>
+    <div class="detail-rating" id="detail-rating"></div>
+    <p class="detail-special" id="detail-special" hidden>Giorno speciale</p>
+    <p class="detail-note" id="detail-note"></p>
+  </aside>
+
+  <!-- Registra oggi -->
+  <div class="scrim" id="sheet-scrim" hidden></div>
+  <section class="sheet" id="sheet" hidden role="dialog" aria-label="Registra oggi">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <h2 class="sheet-title" id="sheet-title"></h2>
+
+    <div class="swatches" id="swatches" role="radiogroup" aria-label="Valutazione">
+      <button class="swatch" data-score="1" style="--c:#C95D57" role="radio" aria-checked="false" aria-label="1"></button>
+      <button class="swatch" data-score="2" style="--c:#E9A29A" role="radio" aria-checked="false" aria-label="2"></button>
+      <button class="swatch" data-score="3" style="--c:#E9E7E1" role="radio" aria-checked="false" aria-label="3"></button>
+      <button class="swatch" data-score="4" style="--c:#A7C9A6" role="radio" aria-checked="false" aria-label="4"></button>
+      <button class="swatch" data-score="5" style="--c:#387A50" role="radio" aria-checked="false" aria-label="5"></button>
+    </div>
+
+    <div class="special-row">
+      <span class="special-label">Giorno speciale</span>
+      <button class="switch" id="special-switch" role="switch" aria-checked="false" aria-label="Giorno speciale">
+        <span class="switch-thumb"></span>
+      </button>
+    </div>
+
+    <textarea class="note-input" id="note-input" rows="3" maxlength="2000"
+              placeholder="Una descrizione, se ti va"></textarea>
+
+    <button class="save" id="save" disabled>Salva</button>
+  </section>
+
+  <div class="toast" id="toast" hidden>Registrato</div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

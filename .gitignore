@@ -1,0 +1,14 @@
+.DS_Store
+.venv/
+.unsloth-packages/
+.unsloth_attachments/
+Library/
+.idea/
+.claude/
+instance/
+__pycache__/
+node_modules/
+.wrangler/
+.env
+.dev.vars
+backup*.sql
