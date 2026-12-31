@@ -1,3 +1,4 @@
+import { photoForPdf } from "./photo.js";
 import { yearFigures, yearStats } from "./stats.js";
 
 const SCORE_COLORS = ["#C95D57", "#E9A29A", "#F0D58A", "#A7C9A6", "#387A50"];
@@ -36,10 +37,11 @@ export function wrap(text, width, measure, locale) {
 }
 
 /**
- * Pagina 1: l'anno e le sue statistiche. Pagine successive: solo le giornate con una descrizione.
+ * Pagina 1: l'anno e le sue statistiche. Poi l'album: solo le giornate con una foto o una descrizione.
+ * loadPhoto restituisce il JPEG di una giornata.
  * canvasText disegna ciò che i font standard del PDF non hanno (altri alfabeti, emoji).
  */
-export async function buildYearPdf(PDFLib, { year, entries, today, i18n, canvasText }) {
+export async function buildYearPdf(PDFLib, { year, entries, today, i18n, canvasText, loadPhoto, onProgress = () => {} }) {
   const { PDFDocument, StandardFonts, rgb } = PDFLib;
   const { formatDate, locale, rtl } = i18n;
   const doc = await PDFDocument.create();
@@ -58,9 +60,12 @@ export async function buildYearPdf(PDFLib, { year, entries, today, i18n, canvasT
   // Nelle lingue da destra a sinistra tutta la pagina è speculare.
   const mirror = (x, width = 0) => (rtl ? W - x - width : x);
 
-  /** Scrive una riga. x è il lato iniziale; con end: true, quello finale. */
-  async function text(s, x, y, size, { font = regular, hex = INK, end = false } = {}) {
+  const widthOf = (s, size, font = regular) => (isLatin(s) ? font.widthOfTextAtSize(s, size) : canvasText.measure(s, size, font === bold));
+
+  /** Scrive una riga. x è il lato iniziale; con end: true quello finale, con center: true il centro. */
+  async function text(s, x, y, size, { font = regular, hex = INK, end = false, center = false } = {}) {
     if (!s) return;
+    if (center) x -= widthOf(s, size, font) / 2;
     if (isLatin(s)) {
       const width = font.widthOfTextAtSize(s, size);
       page.drawText(s, { x: mirror(end ? x - width : x, width), y, size, font, color: color(hex) });
@@ -105,8 +110,8 @@ export async function buildYearPdf(PDFLib, { year, entries, today, i18n, canvasT
     if (day.getUTCDate() === 1) await text(formatDate(day, { month: "short", timeZone: "UTC" }), cx, gridTop + 9, 7.5, { hex: GRAY });
     const e = entries[day.toISOString().slice(0, 10)];
     box(cx, cy, cell, cell * 0.28, !e ? EMPTY : e.is_special ? SPECIAL : SCORE_COLORS[e.score - 1]);
-    // Il pallino indica che c'è una descrizione, come nella pagina.
-    if (e?.note) {
+    // Il pallino indica che c'è una descrizione o una foto, come nella pagina.
+    if (e?.note || e?.photo) {
       const strong = e.is_special || e.score === 1 || e.score === 5;
       page.drawCircle({ x: mirror(cx + cell / 2), y: cy + cell / 2, size: cell * 0.14, color: strong ? rgb(1, 1, 1) : color(INK), opacity: strong ? 0.92 : 0.34 });
     }
@@ -116,48 +121,85 @@ export async function buildYearPdf(PDFLib, { year, entries, today, i18n, canvasT
   const figures = yearFigures(year, stats, i18n);
   const column = (W - 2 * M) / figures.length;
   for (const [i, { value, label, total: outOf }] of figures.entries()) {
-    const fx = M + i * column;
-    await text(value, fx, 196, 30, { font: bold });
-    if (outOf) await text(rtl ? `${outOf} / ` : ` / ${outOf}`, fx + bold.widthOfTextAtSize(value, 30) + 2, 196, 13, { hex: GRAY });
-    await text(label, fx, 176, 9.5, { hex: GRAY });
+    const middle = M + (i + 0.5) * column;
+    const suffix = outOf ? (rtl ? `${outOf} / ` : ` / ${outOf}`) : "";
+    const valueWidth = widthOf(value, 21);
+    const from = middle - (valueWidth + widthOf(suffix, 12)) / 2;
+    await text(value, from, 176, 21);
+    await text(suffix, from + valueWidth + 1, 176, 12, { hex: GRAY });
+    await text(label, middle, 157, 9, { hex: GRAY, center: true });
   }
 
-  // Quanto pesa ogni voto nell'anno: fa anche da legenda.
-  const rated = stats.counts.reduce((a, b) => a + b, 0);
-  if (rated) {
-    const present = stats.counts.map((count, i) => ({ count, hex: SCORE_COLORS[i] })).filter((s) => s.count);
-    const room = W - 2 * M - (present.length - 1) * 3;
-    let bx = M;
-    for (const { count, hex } of present) {
-      const width = (room * count) / rated;
-      page.drawRectangle({ x: mirror(bx, width), y: 128, width, height: 5, color: color(hex) });
-      bx += width + 3;
+  const legend = [...SCORE_COLORS, SPECIAL];
+  legend.forEach((hex, i) => box(W / 2 + (i - legend.length / 2) * 12 + 2, 92, 8, 2.2, hex));
+
+  /* ——— Album ——— */
+
+  const COLUMNS = 3;
+  const GUTTER = 26;
+  const WIDTH = (W - 2 * M - GUTTER * (COLUMNS - 1)) / COLUMNS;
+  const PHOTO = 150; // altezza massima
+  const SIZE = 9;
+  const LEADING = 13.2;
+  const TOP = H - M;
+
+  const clean = (note) => note.normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, "  ")
+    .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, "").trim();
+  const days = Object.keys(entries).sort()
+    .map((key) => ({ key, ...entries[key], note: clean(entries[key].note) }))
+    .filter((e) => e.note || e.photo);
+
+  async function prepare(e) {
+    let image = null;
+    if (e.photo) {
+      const jpeg = await doc.embedJpg(await loadPhoto(e.key));
+      // La foto non viene mai tagliata: si adatta alla colonna.
+      const scale = Math.min(WIDTH / jpeg.width, PHOTO / jpeg.height);
+      image = { jpeg, width: jpeg.width * scale, height: jpeg.height * scale };
     }
+    const lines = e.note ? wrap(e.note, WIDTH, (s) => widthOf(s, SIZE), locale) : [];
+    const height = (image ? image.height + 9 : 0) + SIZE + (lines.length ? 4 + lines.length * LEADING : 0);
+    return { ...e, image, lines, height };
   }
 
-  /* ——— Descrizioni ——— */
+  // Impaginazione a incastro: ogni giornata va nella colonna più libera, così non restano vuoti.
+  let free = []; // bordo superiore libero di ogni colonna
+  const openPage = () => { newPage(); free = Array(COLUMNS).fill(TOP); };
+  const freest = () => free.reduce((best, y, n) => (y > free[best] + 0.5 ? n : best), 0);
 
-  const SIZE = 10;
-  const LEADING = 15.5;
-  const textX = M + 150;
-  let y = 0;
-  for (const key of Object.keys(entries).sort()) {
-    const e = entries[key];
-    const note = e.note.normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, "  ").replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, "").trim();
-    if (!note) continue;
-    const measure = isLatin(note.replaceAll("\n", ""))
-      ? (s) => regular.widthOfTextAtSize(s, SIZE)
-      : (s) => canvasText.measure(s, SIZE);
-    const lines = wrap(note, W - M - textX, measure, locale);
-    if (y - Math.min(lines.length, 2) * LEADING < M) { newPage(); y = H - M - 10; }
-    box(M, y - 0.5, 8, 2.2, e.is_special ? SPECIAL : SCORE_COLORS[e.score - 1]);
-    await text(formatDate(new Date(`${key}T00:00:00Z`), { day: "numeric", month: "long", timeZone: "UTC" }), M + 16, y, SIZE, { font: bold });
-    for (const line of lines) {
-      if (y < M) { newPage(); y = H - M - 10; }
-      await text(line, textX, y, SIZE, { hex: TEXT });
+  async function place(card) {
+    const tooLong = card.height > TOP - M; // non starebbe nemmeno in una colonna vuota
+    if (!free.length || (tooLong ? free.some((y) => y < TOP) : free[freest()] - card.height < M)) openPage();
+    let column = freest();
+    let x = M + column * (WIDTH + GUTTER);
+    let y = free[column];
+    if (card.image) {
+      const { jpeg, width, height } = card.image;
+      page.drawImage(jpeg, { x: mirror(x, width), y: y - height, width, height });
+      y -= height + 9;
+    }
+    y -= SIZE;
+    box(x, y - 0.3, 7.5, 2.1, card.is_special ? SPECIAL : SCORE_COLORS[card.score - 1]);
+    await text(formatDate(new Date(`${card.key}T00:00:00Z`), { day: "numeric", month: "long", timeZone: "UTC" }), x + 13, y, SIZE, { font: bold });
+    if (card.lines.length) y -= 4;
+    for (const line of card.lines) {
+      if (y - LEADING < M - 1) { // prosegue in cima alla colonna dopo
+        free[column] = M;
+        column = column + 1;
+        if (column === COLUMNS) { openPage(); column = 0; }
+        x = M + column * (WIDTH + GUTTER);
+        y = TOP;
+      }
       y -= LEADING;
+      await text(line, x, y, SIZE, { hex: TEXT });
     }
-    y -= 14;
+    free[column] = y - 26;
+  }
+
+  const BATCH = 6; // foto caricate insieme
+  for (let i = 0; i < days.length; i += BATCH) {
+    for (const card of await Promise.all(days.slice(i, i + BATCH).map(prepare))) await place(card);
+    onProgress(Math.min(1, (i + BATCH) / days.length));
   }
   return doc.save();
 }
@@ -172,7 +214,7 @@ function createCanvasText() {
   const ctx = canvas.getContext("2d");
   const setFont = (size, bold) => { ctx.font = `${bold ? 700 : 400} ${size}px ${FAMILY}`; };
   return {
-    measure(s, size) { setFont(size, false); return ctx.measureText(s).width; },
+    measure(s, size, bold = false) { setFont(size, bold); return ctx.measureText(s).width; },
     async draw(s, { size, bold, hex, rtl }) {
       setFont(size, bold);
       const width = Math.ceil(ctx.measureText(s).width) + 1;
@@ -203,19 +245,30 @@ function loadLibrary() {
   });
 }
 
-export async function downloadYearPdf(options) {
-  const bytes = await buildYearPdf(await loadLibrary(), { ...options, canvasText: createCanvasText() });
-  const file = new File([bytes], `daymark-${options.year}.pdf`, { type: "application/pdf" });
+export async function createYearPdf(options) {
+  const bytes = await buildYearPdf(await loadLibrary(), {
+    ...options,
+    canvasText: createCanvasText(),
+    loadPhoto: (date) => photoForPdf(date, PAPER),
+  });
+  return new File([bytes], `daymark-${options.year}.pdf`, { type: "application/pdf" });
+}
 
+/** Consegna il file. Restituisce false se il browser vuole un altro tocco prima di condividere. */
+export async function deliverPdf(file) {
   // Nell'app installata su iPhone i download non sono affidabili: si usa il foglio di condivisione.
   const installed = matchMedia("(display-mode: standalone)").matches && matchMedia("(pointer: coarse)").matches;
   if (installed && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; }
-    catch (error) { if (error.name === "AbortError") return; }
+    try { await navigator.share({ files: [file] }); return true; }
+    catch (error) {
+      if (error.name === "AbortError") return true;
+      if (error.name === "NotAllowedError") return false;
+    }
   }
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
   link.download = file.name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  return true;
 }

@@ -3,6 +3,7 @@
    online queste rotte non esistono, nemmeno impostando la variabile per errore. */
 import { parseEntry } from "./entries.js";
 import { fail, json } from "./http.js";
+import { insertPhoto } from "./photos.js";
 
 const LATEST = "2100-12-31";
 
@@ -19,8 +20,13 @@ export async function handleDev(path, request, env) {
   if (path === "/api/dev/save") {
     const { error, entry } = parseEntry(data, LATEST);
     if (error) return fail(error, 400);
-    await upsert(env, entry).run();
-    return json(entry);
+    // photo assente: resta quella che c'è; null: si toglie.
+    const statements = [upsert(env, entry)];
+    if (entry.photo) statements.push(insertPhoto(env, entry.date, entry.photo));
+    else if (entry.photo === null) statements.push(env.DB.prepare("DELETE FROM photos WHERE entry_date = ?").bind(entry.date));
+    await env.DB.batch(statements);
+    const kept = await env.DB.prepare("SELECT 1 FROM photos WHERE entry_date = ?").bind(entry.date).first();
+    return json({ ...entry, photo: Boolean(kept) });
   }
 
   if (path === "/api/dev/delete") {
@@ -37,6 +43,7 @@ export async function handleDev(path, request, env) {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM day_entries WHERE entry_date BETWEEN ? AND ?").bind(`${year}-01-01`, `${year}-12-31`),
       ...parsed.map((p) => upsert(env, p.entry)),
+      ...parsed.filter((p) => p.entry.photo).map((p) => insertPhoto(env, p.entry.date, p.entry.photo)),
     ]);
     return json({ ok: true });
   }

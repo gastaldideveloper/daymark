@@ -3,6 +3,7 @@
    —————————————————————————————— */
 
 import { api, UnauthorizedError } from "./api.js";
+import { preparePhoto } from "./photo.js";
 import { yearFigures, yearStats } from "./stats.js";
 import { setupWave } from "./wave.js";
 import { formatDate, formatNumber, isRtl, language, monthLabel, setupLanguage, t } from "./i18n.js";
@@ -100,7 +101,7 @@ import { formatDate, formatNumber, isRtl, language, monthLabel, setupLanguage, t
     delete cell.dataset.score;
     if (e?.is_special) cell.classList.add("special");
     else if (e) cell.dataset.score = e.score;
-    if (e?.note) cell.classList.add("has-note");
+    if (e?.note || e?.photo) cell.classList.add("has-more");
     if (cell.dataset.date === TODAY_ISO) cell.classList.add("today");
     cell.setAttribute("aria-label", `${longDate(d)} — ${describe(e)}`);
   }
@@ -179,6 +180,7 @@ import { formatDate, formatNumber, isRtl, language, monthLabel, setupLanguage, t
   /* ——— Statistiche ——— */
 
   function renderStats() {
+    readyPdf = null; // dati o lingua cambiati: il PDF in attesa non vale più
     const stats = yearStats(state.year, state.entries, TODAY_ISO);
     $("figures").replaceChildren(...yearFigures(state.year, stats, { t, formatDate, formatNumber }).map(({ value, label, total }) => {
       const item = document.createElement("div");
@@ -243,6 +245,12 @@ import { formatDate, formatNumber, isRtl, language, monthLabel, setupLanguage, t
     noteEl.classList.toggle("dim", !e);
     noteEl.hidden = Boolean(e && !e.note);
 
+    const photoEl = $("detail-photo-img");
+    $("detail-photo").hidden = !e?.photo;
+    photoEl.classList.remove("ready");
+    if (e?.photo) photoEl.src = photoUrl(dateKey);
+    else photoEl.removeAttribute("src");
+
     dev?.showActions(dateKey);
     state.openDetailDate = dateKey;
     show(detailScrim);
@@ -274,6 +282,21 @@ import { formatDate, formatNumber, isRtl, language, monthLabel, setupLanguage, t
     hide(detail);
   }
 
+  // La versione evita che, nella copia di prova, resti a video una foto appena sostituita.
+  let photoVersion = 0;
+  const photoUrl = (dateKey) => `/api/photo/${dateKey}?v=${photoVersion}`;
+  $("detail-photo-img").addEventListener("load", (e) => e.target.classList.add("ready"));
+  $("detail-photo-img").addEventListener("error", () => { $("detail-photo").hidden = true; });
+
+  const viewer = $("viewer");
+  $("detail-photo").addEventListener("click", () => {
+    $("viewer-img").src = $("detail-photo-img").src;
+    show(viewer);
+    viewer.focus();
+  });
+  const closeViewer = () => { if (!viewer.hidden) hide(viewer); };
+  viewer.addEventListener("click", closeViewer);
+
   detailScrim.addEventListener("click", closeDetail);
   $("detail-close").addEventListener("click", closeDetail);
 
@@ -282,9 +305,58 @@ import { formatDate, formatNumber, isRtl, language, monthLabel, setupLanguage, t
   let selectedScore = null;
   let specialOn = false;
   let saving = false;
+  let photo; // undefined: invariata, null: tolta, stringa: JPEG in base64
+  let photoBusy = false;
+  let photoTurn = 0; // scarta una foto ancora in lavorazione se intanto si chiude o si cambia
+
+  function showPhoto(src) {
+    $("photo-preview").hidden = !src;
+    $("photo-add").hidden = Boolean(src);
+    if (src) $("photo-preview-img").src = src;
+    else $("photo-preview-img").removeAttribute("src");
+  }
+
+  function resetPhoto(src = null) {
+    photoTurn++;
+    photo = undefined;
+    photoBusy = false;
+    $("photo-input").value = "";
+    $("photo-add").classList.remove("busy");
+    showPhoto(src);
+  }
+
+  $("photo-input").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const turn = ++photoTurn;
+    photoBusy = true;
+    $("photo-add").classList.add("busy");
+    updateSaveState();
+    try {
+      const data = await preparePhoto(file);
+      if (turn !== photoTurn) return;
+      photo = data;
+      showPhoto(`data:image/jpeg;base64,${data}`);
+    } catch {
+      if (turn === photoTurn) showToast(t("photoFailed"));
+    } finally {
+      if (turn === photoTurn) {
+        photoBusy = false;
+        e.target.value = "";
+        $("photo-add").classList.remove("busy");
+        updateSaveState();
+      }
+    }
+  });
+
+  $("photo-remove").addEventListener("click", () => {
+    resetPhoto();
+    photo = null;
+    updateSaveState();
+  });
 
   function updateSaveState() {
-    $("save").disabled = saving || (selectedScore === null && !specialOn);
+    $("save").disabled = saving || photoBusy || (selectedScore === null && !specialOn);
   }
 
   let sheetDate = null; // il giorno mostrato nel titolo, anche se intanto passa la mezzanotte
@@ -294,6 +366,8 @@ import { formatDate, formatNumber, isRtl, language, monthLabel, setupLanguage, t
     selectedScore = entry?.score ?? null;
     specialOn = Boolean(entry?.is_special);
     $("note-input").value = entry?.note ?? "";
+    resetPhoto(entry?.photo ? photoUrl(dateKey) : null);
+    sheet.scrollTop = 0;
     $("sheet-title").textContent = longDate(new Date(`${dateKey}T00:00:00`));
     document.querySelectorAll(".swatch").forEach((b) => b.setAttribute("aria-checked", String(Number(b.dataset.score) === selectedScore)));
     $("special-switch").setAttribute("aria-checked", String(specialOn));
@@ -331,7 +405,7 @@ import { formatDate, formatNumber, isRtl, language, monthLabel, setupLanguage, t
   sheetScrim.addEventListener("click", closeSheet);
 
   $("save").addEventListener("click", async () => {
-    if (saving) return;
+    if (saving || photoBusy) return;
     saving = true;
     updateSaveState();
     const body = {
@@ -339,9 +413,11 @@ import { formatDate, formatNumber, isRtl, language, monthLabel, setupLanguage, t
       score: selectedScore,
       is_special: specialOn,
       note: $("note-input").value.trim(),
+      photo,
     };
     try {
       const data = await api(dev ? "/api/dev/save" : "/api/entries", body);
+      photoVersion++;
       closeSheet();
 
       const year = Number(data.date.slice(0, 4));
@@ -404,19 +480,30 @@ import { formatDate, formatNumber, isRtl, language, monthLabel, setupLanguage, t
 
   /* ——— Esporta PDF ed esci ——— */
 
+  const exportLabel = exportBtn.querySelector("span");
+  let readyPdf = null; // su iPhone la condivisione richiede un tocco: se la creazione è lunga, ne serve un altro
+
   exportBtn.addEventListener("click", async () => {
     exportBtn.disabled = true;
     try {
-      const { downloadYearPdf } = await import("./pdf.js");
-      await downloadYearPdf({
-        year: state.year,
-        entries: state.entries,
+      const { createYearPdf, deliverPdf } = await import("./pdf.js");
+      const { year, entries } = state;
+      const file = readyPdf ?? await createYearPdf({
+        year,
+        entries,
         today: isoDate(new Date()),
         i18n: { t, formatDate, formatNumber, locale: language(), rtl: isRtl() },
+        onProgress: (part) => { exportLabel.textContent = `${t("export")} · ${Math.round(part * 100)}%`; },
       });
+      readyPdf = null;
+      if (!(await deliverPdf(file))) {
+        readyPdf = file;
+        showToast(t("pdfReady"));
+      }
     } catch {
       showToast(t("failed"));
     } finally {
+      exportLabel.textContent = t("export");
       exportBtn.disabled = false;
     }
   });
@@ -444,7 +531,8 @@ import { formatDate, formatNumber, isRtl, language, monthLabel, setupLanguage, t
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if (!sheet.hidden) closeSheet();
+    if (!viewer.hidden) closeViewer();
+    else if (!sheet.hidden) closeSheet();
     else if (!detail.hidden) closeDetail();
   });
 

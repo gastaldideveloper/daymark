@@ -4,7 +4,6 @@
 .unsloth_attachments/
 Library/
 .idea/
-.claude/
 instance/
 __pycache__/
 node_modules/

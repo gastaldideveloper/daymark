@@ -23,9 +23,10 @@ Ogni giorno scegli un colore da 1 a 5, aggiungi due righe se ti va e guardi l'an
 ## Cosa fa
 
 - **Griglia annuale:** tutto l'anno in una riga di settimane su desktop, dodici piccoli mesi su telefono.
-- **Cinque colori e i giorni speciali:** dal rosso (1) al verde scuro (5), più il blu per i giorni da ricordare. Un pallino segnala che c'è una descrizione.
+- **Cinque colori e i giorni speciali:** dal rosso (1) al verde scuro (5), più il blu per i giorni da ricordare. Un pallino segnala che c'è una descrizione o una foto.
+- **Una foto al giorno:** viene ridotta prima dell'invio e perde la posizione GPS e gli altri dati nascosti.
 - **Statistiche:** media, ultimi 30 giorni, giorni registrati e giorni speciali.
-- **PDF:** l'anno in una pagina, seguito dalle giornate con una descrizione.
+- **PDF:** l'anno in una pagina, seguito da un album con le foto e le descrizioni.
 - **35 lingue:** comprese arabo, ebraico e persiano, da destra a sinistra.
 - **Web app:** si aggiunge alla schermata Home del telefono.
 
@@ -34,7 +35,9 @@ Ogni giorno scegli un colore da 1 a 5, aggiungi due righe se ti va e guardi l'an
 <img src="docs/screenshots/mobile-statistiche.png" width="30%" alt="Le statistiche su telefono">
 <img src="docs/screenshots/mobile-registra.png" width="30%" alt="La registrazione di una giornata">
 
-<sub>Le giornate negli screenshot sono inventate.</sub>
+<img src="docs/screenshots/album.png" width="760" alt="Una pagina dell'album nel PDF">
+
+<sub>Giornate e immagini negli screenshot sono inventate.</sub>
 </div>
 
 ## Installazione
@@ -92,7 +95,7 @@ Cloudflare copia il progetto nel tuo account GitHub, crea il database e ti chied
 Cambiare password scollega tutti i dispositivi.
 
 > [!WARNING]
-> `backup.sql` contiene il tuo diario: non caricarlo su GitHub.
+> `backup.sql` contiene il tuo diario, foto comprese: non caricarlo su GitHub.
 
 ## Sviluppo
 
@@ -117,7 +120,8 @@ npm test
 
 - L'accesso dura 90 giorni e si rinnova con l'uso. Dopo 10 tentativi sbagliati si aspetta fino a 15 minuti.
 - Nel database non ci sono né la password né i token di accesso.
-- Le descrizioni non sono cifrate: chi ha accesso all'account Cloudflare può leggerle.
+- Le foto stanno nel database D1, circa 200 KB l'una: con il piano gratuito (500 MB) bastano per almeno 5 anni.
+- Descrizioni e foto non sono cifrate: chi ha accesso all'account Cloudflare può leggerle.
 
 ## Contribuire
 

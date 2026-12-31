@@ -2,6 +2,7 @@ import { clearAttempts, clientKey, createSession, endSession, getSession, isConf
 import { handleDev, isDev } from "./dev.js";
 import { createEntry, getYear } from "./entries.js";
 import { fail, json, secure } from "./http.js";
+import { getPhoto } from "./photos.js";
 
 export default {
   async fetch(request, env) {
@@ -64,6 +65,8 @@ async function handle({ request, env, url, path, session, redirect, dev }) {
   }
   const year = path.match(/^\/api\/year\/(\d{4})$/);
   if (year && request.method === "GET") return getYear(env, Number(year[1]), dev ? { dev: true } : {});
+  const photo = path.match(/^\/api\/photo\/(\d{4}-\d{2}-\d{2})$/);
+  if (photo && request.method === "GET") return getPhoto(env, photo[1]);
   if (path === "/api/entries" && request.method === "POST") return createEntry(request, env);
   return fail("not_found", 404);
 }

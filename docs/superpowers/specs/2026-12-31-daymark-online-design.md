@@ -13,6 +13,8 @@ Mettere online il diario annuale nato in locale. Il codice è pubblico e chiunqu
 - Login curato, sessione di 90 giorni, tentativi limitati.
 - Voto 3 in giallino `#F0D58A`; i giorni non registrati restano grigi `#E9E7E1`.
 - Versione di prova locale (`npm run prova`): modifica libera di ogni giorno, senza login, su un database separato.
+- Una foto facoltativa per giornata, ridotta nel browser (JPEG, circa 200 KB, senza dati EXIF) e salvata in D1 in base64: nessun servizio in più da attivare e un solo backup. R2 scartato perché richiede un'attivazione con checkout.
+- Album nel PDF: tre colonne a incastro, foto mai tagliate, descrizioni lunghe che proseguono nella colonna dopo.
 - PDF essenziale: l'anno in una pagina con media, ultimi 30 giorni, giorni registrati e speciali; poi solo le giornate con una descrizione.
 - 35 lingue, con selettore accanto all'anno; la prima volta si usa quella del dispositivo.
 - Installazione in pochi comandi, README con screenshot (dati inventati), licenza MIT.

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { clientKey } from "../src/auth.js";
 import worker from "../src/index.js";
+import { JPEG } from "./fixtures.js";
 
 const PASSWORD = "una-password-di-prova";
 const ORIGIN = "https://daymark.test";
@@ -11,7 +12,9 @@ let proxy, env;
 
 before(async () => {
   proxy = await getPlatformProxy({ persist: false, envFiles: [] });
-  const sql = (await readFile(new URL("../migrations/0001_init.sql", import.meta.url), "utf8")).replace(/^--.*$/gm, "");
+  const folder = new URL("../migrations/", import.meta.url);
+  const files = (await readdir(folder)).sort();
+  const sql = (await Promise.all(files.map((f) => readFile(new URL(f, folder), "utf8")))).join("\n").replace(/^--.*$/gm, "");
   for (const statement of sql.split(";").map((s) => s.trim()).filter(Boolean)) await proxy.env.DB.prepare(statement).run();
 });
 after(() => proxy.dispose());
@@ -22,7 +25,7 @@ beforeEach(async () => {
     APP_PASSWORD: PASSWORD,
     ASSETS: { fetch: async (r) => new Response(`page:${new URL(r.url).pathname}`) },
   };
-  await env.DB.batch(["day_entries", "sessions", "login_attempts"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
+  await env.DB.batch(["photos", "day_entries", "sessions", "login_attempts"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
 });
 
 const call = (path, { method = "GET", body, cookie, headers = {} } = {}) =>
@@ -123,7 +126,7 @@ test("registra, rilegge e non sovrascrive", async () => {
   const cookie = await signIn();
   const created = await post("/api/entries", { date: "2026-06-15", score: null, is_special: true, note: "  Mare 🌊 " }, { cookie });
   assert.equal(created.status, 201);
-  const entry = { date: "2026-06-15", score: null, note: "Mare 🌊", is_special: true };
+  const entry = { date: "2026-06-15", score: null, note: "Mare 🌊", is_special: true, photo: false };
   assert.deepEqual(await created.json(), entry);
   assert.equal((await post("/api/entries", { date: "2026-06-15", score: 1 }, { cookie })).status, 409);
   assert.deepEqual(await (await call("/api/year/2026", { cookie })).json(), { year: 2026, entries: { "2026-06-15": entry } });
@@ -143,6 +146,8 @@ test("rifiuta i dati non validi", async () => {
     {}, null, { date }, { date, score: 0 }, { date, score: 6 }, { date, score: 2.5 }, { date, score: "4" },
     { date: "2026-02-30", score: 3 }, { date: "ieri", score: 3 }, { date: "1899-12-31", score: 3 },
     { date, score: 3, note: 7 }, { date, is_special: "false" },
+    { date, score: 3, photo: "ciao" }, { date, score: 3, photo: 7 }, { date, score: 3, photo: btoa("<svg onload=alert(1)>") },
+    { date, score: 3, photo: "/9j/" + "A".repeat(1_000_000) },
   ]) assert.equal((await post("/api/entries", body, { cookie })).status, 400, JSON.stringify(body));
   assert.equal((await call("/api/year/1800", { cookie })).status, 404);
 });
@@ -162,4 +167,33 @@ test("online si passa sempre a https, in locale no", async () => {
   assert.equal(post.status, 403);
   assert.equal(post.headers.get("Set-Cookie"), null);
   for (const host of ["localhost:8787", "127.0.0.1:8787", "192.168.1.20:8787"]) assert.equal((await go(`http://${host}/login`)).status, 200);
+});
+
+test("la foto si salva con la giornata e si vede solo dopo il login", async () => {
+  const cookie = await signIn();
+  const created = await post("/api/entries", { date: "2026-04-02", score: 5, photo: JPEG }, { cookie });
+  assert.equal(created.status, 201);
+  assert.equal((await created.json()).photo, true);
+  assert.equal((await call("/api/photo/2026-04-02")).status, 401);
+  const res = await call("/api/photo/2026-04-02", { cookie });
+  assert.equal(res.headers.get("Content-Type"), "image/jpeg");
+  assert.equal(res.headers.get("Cache-Control"), "no-store");
+  assert.equal(Buffer.from(await res.arrayBuffer()).toString("base64"), JPEG);
+  const { entries } = await (await call("/api/year/2026", { cookie })).json();
+  assert.equal(entries["2026-04-02"].photo, true);
+  assert.equal((await call("/api/photo/2026-04-03", { cookie })).status, 404);
+});
+
+test("una giornata già registrata non cambia, nemmeno la foto", async () => {
+  const cookie = await signIn();
+  await post("/api/entries", { date: "2026-04-02", score: 5 }, { cookie });
+  assert.equal((await post("/api/entries", { date: "2026-04-02", score: 1, photo: JPEG }, { cookie })).status, 409);
+  assert.equal((await call("/api/photo/2026-04-02", { cookie })).status, 404);
+});
+
+test("eliminando una giornata se ne va anche la foto", async () => {
+  const cookie = await signIn();
+  await post("/api/entries", { date: "2026-04-02", score: 5, photo: JPEG }, { cookie });
+  await env.DB.prepare("DELETE FROM day_entries").run();
+  assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM photos").first()).n, 0);
 });

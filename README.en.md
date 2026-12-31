@@ -23,9 +23,10 @@ Each day you pick a colour from 1 to 5, add a few words if you like, and watch t
 ## What it does
 
 - **Year grid:** the whole year as a row of weeks on desktop, twelve small months on phones.
-- **Five colours and special days:** from red (1) to dark green (5), plus blue for days to remember. A dot means the day has a note.
+- **Five colours and special days:** from red (1) to dark green (5), plus blue for days to remember. A dot means the day has a note or a photo.
+- **One photo a day:** it is resized before upload and loses its GPS position and other hidden data.
 - **Stats:** average, last 30 days, days recorded and special days.
-- **PDF:** the year on one page, followed by the days with a note.
+- **PDF:** the year on one page, followed by an album of photos and notes.
 - **35 languages:** including Arabic, Hebrew and Persian, right to left.
 - **Web app:** you can add it to your phone's Home Screen.
 
@@ -34,7 +35,9 @@ Each day you pick a colour from 1 to 5, add a few words if you like, and watch t
 <img src="docs/screenshots/mobile-statistiche.png" width="30%" alt="Stats on a phone">
 <img src="docs/screenshots/mobile-registra.png" width="30%" alt="Recording a day">
 
-<sub>The days in the screenshots are made up.</sub>
+<img src="docs/screenshots/album.png" width="760" alt="An album page in the PDF">
+
+<sub>Days and images in the screenshots are made up.</sub>
 </div>
 
 ## Install
@@ -92,7 +95,7 @@ Cloudflare copies the project to your GitHub account, creates the database and a
 Changing the password signs out every device.
 
 > [!WARNING]
-> `backup.sql` contains your diary. Keep it out of GitHub.
+> `backup.sql` contains your diary, photos included. Keep it out of GitHub.
 
 ## Development
 
@@ -117,7 +120,8 @@ npm test
 
 - A login lasts 90 days and renews with use. After 10 wrong attempts you wait up to 15 minutes.
 - Neither the password nor the access tokens are stored in the database.
-- Notes are not encrypted: anyone with access to the Cloudflare account can read them.
+- Photos live in the D1 database, about 200 KB each: the free plan (500 MB) lasts at least 5 years.
+- Notes and photos are not encrypted: anyone with access to the Cloudflare account can read them.
 
 ## Contributing
 
